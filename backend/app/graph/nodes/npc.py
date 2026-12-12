@@ -10,7 +10,8 @@ from langchain_core.runnables import RunnableConfig
 from app.core import get_logger, resolve_chat_model
 from app.graph.prompt_render import render_npc_messages
 from app.graph.state import NpcSubgraphState
-from app.graph.tools import NPC_TOOLS
+from app.graph.tool_calls import NO_TOOL_CALL_FEEDBACK, prepare_turn_tool_calls
+from app.graph.tools import NPC_TOOLS, submit_response
 from app.runtime.trajectory import recorder_from_config
 from app.schemas import NPCResponse
 from app.services import WorldController
@@ -58,8 +59,7 @@ async def npc_step(state: NpcSubgraphState, config: RunnableConfig) -> dict[str,
                 messages=messages,
             )
     elif isinstance(messages[-1], AIMessage) and not messages[-1].tool_calls:
-        # 上一轮没调工具（违规）——补一条反馈让本次重试有效（与 director 同构）
-        feedback = HumanMessage(content="你必须调用 submit_response 工具提交你的响应以结束回合。")
+        feedback = HumanMessage(content=NO_TOOL_CALL_FEEDBACK)
         if recorder is not None:
             recorder.record_reject(
                 actor_type="npc",
@@ -73,7 +73,9 @@ async def npc_step(state: NpcSubgraphState, config: RunnableConfig) -> dict[str,
     # 模型来源同 director：configurable["chat_model_factory"]，缺省 get_chat_model。
     llm = resolve_chat_model(config, temperature=0.8, streaming=False).bind_tools(NPC_TOOLS, tool_choice="auto")
     ai_msg = await llm.ainvoke(messages)
-    if not isinstance(ai_msg, AIMessage):
+    if isinstance(ai_msg, AIMessage):
+        ai_msg = prepare_turn_tool_calls(ai_msg, submit_name=submit_response.name)
+    else:
         logger.warning("NPC[%s] LLM 返回了非 AIMessage: %s", perceiver.actor_id, type(ai_msg))
     if recorder is not None and isinstance(ai_msg, AIMessage):
         recorder.record_llm_output(

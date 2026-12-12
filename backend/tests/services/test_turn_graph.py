@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_openai.chat_models.base import _convert_dict_to_message, _convert_message_to_dict
 from langgraph.errors import GraphRecursionError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -360,7 +361,9 @@ async def test_director_retry_on_missing_tool_call(
     # director_step 被调 2 次（每次恰一次 ainvoke）
     assert len(calls) == 2
     # 第 2 次调用前 messages 含反馈消息
-    assert any(isinstance(m, HumanMessage) and "submit_dispatch" in str(m.content) for m in calls[1])
+    assert isinstance(calls[1][-1], HumanMessage)
+    assert "需要更多信息时请使用查询工具" in calls[1][-1].content
+    assert "submit_dispatch" not in calls[1][-1].content
     # 最终 commit 出的是第 2 次的 dispatch（direction 只可能来自 director world_writes）
     assert response.world_state.entities["player"].direction == "north"
 
@@ -477,8 +480,93 @@ async def test_npc_retry_on_missing_tool_call(async_db_session: AsyncSession, mo
     # npc_step 被调 2 次（第 1 次违规打回，第 2 次合法 submit）
     assert len(calls) == 2
     # 第 2 次调用前 messages 含反馈消息
-    assert any(isinstance(m, HumanMessage) and "submit_response" in str(m.content) for m in calls[1])
+    assert isinstance(calls[1][-1], HumanMessage)
+    assert "需要更多信息时请使用查询工具" in calls[1][-1].content
+    assert "submit_response" not in calls[1][-1].content
     # 最终该 NPC 正常产出 speak 条目
     assert any(
         e.actor_id == "baizhantang" and e.speak == "客官请讲。" for e in response.timeline_delta if e.kind == "speak"
     )
+
+
+@pytest.mark.parametrize("actor", ["director", "npc"])
+@pytest.mark.parametrize(
+    ("batch", "statuses"),
+    [
+        (("query", "submit"), ("error", "error")),
+        (("query", "bad_submit"), ("error", "error")),
+        (("submit", "bad_query"), ("error", "error")),
+        (("submit", "submit"), ("error", "error")),
+        (("bad_query", "query"), ("error", "success")),
+        (("bad_submit",), ("error",)),
+    ],
+)
+async def test_tool_batch_validation_retries_with_matched_tool_messages(
+    async_db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    actor: str,
+    batch: tuple[str, ...],
+    statuses: tuple[str, ...],
+) -> None:
+    submit_name = "submit_dispatch" if actor == "director" else "submit_response"
+    submit_args = (
+        {"world_writes": [], "perceivers": []}
+        if actor == "director"
+        else {"speak": "已完成。", "act_patch": [], "memory_writes": [], "inventory_ops": []}
+    )
+    query = {"name": "query_entity", "arguments": '{"actor_id":"baizhantang"}'}
+    submit = {
+        "name": submit_name,
+        "arguments": '{"world_writes":[],"perceivers":[]}'
+        if actor == "director"
+        else '{"speak":"本批不应提交。","act_patch":[],"memory_writes":[],"inventory_ops":[]}',
+    }
+    functions = {
+        "query": query,
+        "submit": submit,
+        "bad_query": {**query, "arguments": "{"},
+        "bad_submit": {**submit, "arguments": "{"},
+    }
+    first = _convert_dict_to_message(
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": f"call_{index}", "type": "function", "function": functions[kind]}
+                for index, kind in enumerate(batch)
+            ],
+        }
+    )
+    assert isinstance(first, AIMessage)
+    final = AIMessage(content="", tool_calls=[{"name": submit_name, "args": submit_args, "id": "call_final"}])
+    if actor == "director":
+        calls = _patch_director_sequence(monkeypatch, [first, final])
+    else:
+        _patch_director_dispatch(
+            monkeypatch,
+            {"world_writes": [], "perceivers": [{"actor_id": "baizhantang", "perception_reason": "被点名"}]},
+        )
+        calls = _patch_npc_sequence(monkeypatch, [first, final])
+
+    user = await _make_user(async_db_session, "tool-batch@example.com")
+    await run_game(
+        await _make_controller(async_db_session, user),
+        GameActionRequest(actor_id="player", target_id="baizhantang", speak="老白", state_version=1),
+    )
+
+    assert len(calls) == 2
+    retried = calls[1][-(len(batch) + 1) :]
+    serialized = _convert_message_to_dict(retried[0])
+    tool_calls = {call["id"]: call["function"] for call in serialized["tool_calls"]}
+    tool_messages = {message.tool_call_id: message for message in retried[1:] if isinstance(message, ToolMessage)}
+    assert set(tool_calls) == set(tool_messages) == {f"call_{index}" for index in range(len(batch))}
+    mixed_submit = len(batch) > 1 and ("submit" in batch or "bad_submit" in batch)
+    for index, (kind, status) in enumerate(zip(batch, statuses, strict=True)):
+        call_id = f"call_{index}"
+        message = tool_messages[call_id]
+        assert message.status == status
+        if kind.startswith("bad_"):
+            assert tool_calls[call_id]["arguments"] == "{}"
+            assert "JSON 对象" in message.content
+        if mixed_submit:
+            assert "必须单独调用" in message.content

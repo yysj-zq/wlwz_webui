@@ -11,12 +11,11 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, StateGraph
-from langgraph.prebuilt import ToolNode
 
 from app.graph.nodes.npc import npc_step
 from app.graph.state import NpcSubgraphState
+from app.graph.tool_calls import build_turn_tool_node
 from app.graph.tools import NPC_TOOLS
-from app.runtime.trajectory import make_tool_observation_awrap
 
 
 def _after_npc_step(state: NpcSubgraphState) -> str:
@@ -67,12 +66,7 @@ def build_npc_subgraph() -> Any:
     g.add_node("npc_step", npc_step)
     g.add_node(
         "npc_tools_exec",
-        ToolNode(
-            NPC_TOOLS,
-            messages_key="messages",  # 告诉 ToolNode 从哪个 state 字段读/写消息
-            handle_tool_errors=True,  # 工具抛异常时返回错误 ToolMessage 而非中断图
-            awrap_tool_call=make_tool_observation_awrap(actor_type="npc"),
-        ),
+        build_turn_tool_node(NPC_TOOLS, messages_key="messages", actor_type="npc"),
     )
 
     g.add_edge(START, "npc_step")

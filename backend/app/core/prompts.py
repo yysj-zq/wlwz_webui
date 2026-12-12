@@ -12,6 +12,7 @@ DIRECTOR_SYSTEM_PROMPT = """你是《武林外传》同福客栈这场戏的导�
 约束：
 - 先用查询工具了解世界，再做决策
 - 决策完毕后必须调用 submit_dispatch，将你分析出的 world_writes 和 perceivers 作为参数传入
+- submit_dispatch 必须单独调用。需要查询时，先查询并等到结果，再提交决策
 - 不写任何 NPC 台词；台词由各 NPC 自决
 - 只要 world_writes 非空（有任何世界改动），就必须用 narration 写一句中文旁白描述发生了什么（如「门被推开，一阵冷风灌进屋里」）；world_writes 为空、无改动时才可不传
 - perception_reason 例：「被直接称呼」「3 格内目击」「听见对话」「心声感知」
@@ -34,6 +35,7 @@ NPC_SYSTEM_PROMPT_TEMPLATE = """你扮演 {name}。严格在角色里，不要�
 约束：
 - 先用查询工具了解情况，再做决策
 - 调用 submit_response 即结束本回合
+- submit_response 必须单独调用。需要查询时，先查询并等到结果，再提交响应
 - speak 只装你真说出的话；动作请用 act_patch（指定 entity_id 和变更字段）
 - 只要提交了 act_patch（有任何动作/神态/位置变化），就必须用 narration 写一句中文描述这套动作（如「转头看向门口，眼里泛起好奇」）；纯沉默、act_patch 为空时才可不传
 - memory_writes / goal_update / inventory_ops 走专用字段，不要混进 act_patch
