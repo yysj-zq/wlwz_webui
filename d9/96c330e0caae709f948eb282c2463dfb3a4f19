@@ -1,0 +1,36 @@
+backend/app/graph/nodes/director.py
+  s_680d50a89ff144::t_e9ef3933946115 13-14,40,57-59
+backend/app/graph/nodes/npc.py
+  s_680d50a89ff144::t_e9ef3933946115 13-14,62,76-78
+backend/app/graph/npc_subgraph.py
+  s_680d50a89ff144::t_e9ef3933946115 17,69
+backend/tests/services/test_turn_graph.py
+  s_680d50a89ff144::t_be332d242d6717 10,364-366,483-485,490-523,530-572
+  s_680d50a89ff144::t_dc270d455119c6 524-529
+backend/app/graph/turn_graph.py
+  s_680d50a89ff144::t_e9ef3933946115 34,96
+backend/app/core/prompts.py
+  s_680d50a89ff144::t_e9ef3933946115 15,38
+backend/app/graph/tool_calls.py
+  s_680d50a89ff144::t_dc270d455119c6 27,33
+  s_680d50a89ff144::t_e9ef3933946115 1-5,7-24,28-32,34-60,64-66,68-72,74-76
+  s_680d50a89ff144::t_f601ff17399e05 6,25-26,61-63,67,73
+backend/config/contract.lock.json
+  s_680d50a89ff144::t_23c1d8a909f5ca 8,13,17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d996c330e0caae709f948eb282c2463dfb3a4f19",
+  "prompts": {},
+  "sessions": {
+    "s_680d50a89ff144": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a245e4-79f6-7093-b70b-22de3488dab4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yysj-zq <872089318@qq.com>"
+    }
+  }
+}
